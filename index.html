@@ -547,11 +547,11 @@ scene.add(path);
     let x = -0.85;
     for (const w of layout) {
       const h = 0.16 + rng() * 0.05;
-      const g = new THREE.BoxGeometry(w - 0.06, h, d - 0.06, 2, 1, 2);
-      jitter(g, 0.012);
+      const g = new THREE.BoxGeometry(w - 0.005, h, d - 0.005, 2, 1, 2);   // laid close: half a centimetre between stones
+      jitter(g, 0.003);
       const m = new THREE.Mesh(g, stoneTop);
       m.position.set(x + w / 2, -h / 2 - rng() * 0.012, z + d / 2);
-      m.rotation.y = (rng() - 0.5) * 0.07;
+      m.rotation.y = (rng() - 0.5) * 0.006;
       m.receiveShadow = true;
       path.add(m);
       x += w;
@@ -1382,7 +1382,7 @@ function makeSconce(side) {
   room.add(g);
   g.updateMatrixWorld(true);
   const fp = sd.userData.flameLocal.clone().applyMatrix4(sd.matrixWorld);
-  makeFlame(fp, 0.75, 2.0, 0.6, 4.7, 0.36);   // a little brighter, to show a little more of the room
+  makeFlame(fp, 0.75, 2.9, 0.6, 5.8, 0.42);   // brighter, to show more of the room
 }
 makeSconce(-1); makeSconce(1);
 
@@ -1618,7 +1618,7 @@ function vrLighting(on) {
   const stencil = insideMode ? THREE.AlwaysStencilFunc : THREE.EqualStencilFunc;
   vrStone.forEach(v => { v.mesh.material = on ? v.lite : v.full; v.mesh.material.stencilFunc = stencil; });
   bulbFill.visible = !on; leak.visible = !on;
-  vrAmbient.intensity = on ? 0.105 : 0;
+  vrAmbient.intensity = on ? 0.14 : 0;
   flames.forEach(f => { if (f.grp !== frontFlame) f.light.visible = !on; });   // wall diyas: flame and glow stay, their light goes
   setShadowType(on ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap);
 }
@@ -1802,7 +1802,7 @@ if (THREE.GLTFLoader) {
         const nm0 = o.material.name, isLeaf = /Leaf|Stem/.test(nm0), vivid = nm0 === 'WrapFlowerVivid';
         const solidLeafMesh = /^WrapFlowers_leaf/.test(o.name);     // the tulsi leaves are closed solids (the stalks stay flat)
         const glow = m => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>',
-          '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.16;'); }; m.customProgramCacheKey = () => 'vividFlower'; return m; };
+          '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.45;'); }; m.customProgramCacheKey = () => 'vividFlower'; return m; };
         o.material = vivid ? glow(new THREE.MeshPhysicalMaterial({
           name: nm0, vertexColors: true, side: THREE.DoubleSide, roughness: 0.5, metalness: 0,
           roughness: 0.82, sheen: 0.35, sheenRoughness: 0.6, sheenColor: new THREE.Color(1, 0.6, 0.25),
@@ -1814,9 +1814,24 @@ if (THREE.GLTFLoader) {
           envMap: jewelEnv || null, envMapIntensity: 0.12
         });
         o.castShadow = !isLeaf;            // flowers cast soft shadows on the face (the shadow map is static)
+        const bright = m => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.34;'); }; m.customProgramCacheKey = () => 'brightFlower'; return m; };
+        if (!vivid && !isLeaf) bright(o.material);
+        if (!isLeaf) {                     // richer petal colours: push each colour away from its grey
+          for (const ca of [o.geometry.attributes.color, o.instanceColor]) {
+            if (!ca) continue;
+            for (let i = 0; i < ca.count; i++) {
+              const r = ca.getX(i), g = ca.getY(i), b = ca.getZ(i), l = 0.3 * r + 0.59 * g + 0.11 * b, k = 1.4, lift = 1.25;
+              let R = Math.max(0, (l + (r - l) * k) * lift), G = Math.max(0, (l + (g - l) * k) * lift), B = Math.max(0, (l + (b - l) * k) * lift);
+              const mx = Math.max(R, G, B, 1); R /= mx; G /= mx; B /= mx;   // keep the hue: scale down rather than clip
+              ca.setXYZ(i, R, G, B);
+            }
+            ca.needsUpdate = true;
+          }
+        }
         const lite = new THREE.MeshStandardMaterial({ name: nm0, vertexColors: true, side: solidLeafMesh ? THREE.FrontSide : THREE.DoubleSide,
           roughness: isLeaf ? 0.88 : 0.8, metalness: 0, envMap: jewelEnv || null, envMapIntensity: 0.12 });
-        if (vivid) glow(lite);
+        if (vivid) glow(lite); else if (!isLeaf) bright(lite);
         // headset leaves came out brighter and yellower than tulsi ever is (the simpler leaf catches more sky light): keep them deep green
         if (isLeaf) {                     // in the headset: less light from any one direction, a little even fill, so the mound stays one deep green
           lite.color.setRGB(0.36, 0.43, 0.56);
@@ -2045,14 +2060,14 @@ galaxyTilt.add(galaxySpin);
 
 /* ---------- The temple beyond: Shree Mandira, from the 3D model by ajit2021 (CC BY 4.0), textured in code ----------
    The model (tower, platform, neck, amalaka, dome, kalasha) is embedded as a GLB. Placed true to size (about 25 m across),
-   sunk and leaned towards the doorway so the crown stands where the painted crown stood and is seen side-on.
+   leaning 17 degrees towards the doorway so the dome and its tilak show above the amalaka; the chakra, pole and flag stay upright.
    Solid from the neck up, fading to nothing down the tower. On top: the Nilachakra traced from the drawing and the tilak on
    the dome, both turned to face the doorway; the pole, the bana with its chandra-bindu, and the pennants on their thread. The tower is rebuilt with carved pagas to the model's outline;
    the neck is at half the model's height, with stone guardians between its posts.
    Textures are drawn in code; each is one canvas in TEMPLE_TEX, wrapped round the model by height and angle, so any can be
    swapped for a photograph. */
 if (THREE.GLTFLoader) {
-  const ROT = 0.6, AT = new THREE.Vector3(-0.6, -16, -62), LEAN = 0.4;
+  const ROT = 0.6, AT = new THREE.Vector3(-0.6, -17.85, -57.05), LEAN = 0.3;   // a slight lean, so the dome shows; the crown keeps its place
   const K = 0.0175, Y_AMAL = -280, AMAL_AT = 54;     // model units to metres; the amalaka's middle sits 54 m up the temple
   const toLocal = y => (y - Y_AMAL) * K + AMAL_AT;
   const EYE = new THREE.Vector3(0, 1.6, 0);          // the doorway, in room coordinates
@@ -2425,9 +2440,12 @@ if (THREE.GLTFLoader) {
   };
 
   /* --- the pole behind the chakra, the bana with its chandra-bindu, and the streamers --- */
-  const C0 = TOP, P0 = C0 + CH * 0.6, P1 = C0 + CH + 5.0;
+  // the temple leans a little; the pole stands truly upright (along gravity), from the foot of the chakra
+  setGravity();
+  const UP = GRAV.clone().normalize().negate(), FOOT = new THREE.Vector3(0, TOP, -0.25);
+  const C0 = TOP, P0 = C0 + CH * 0.6, P1 = C0 + CH + 5.0, at = h => FOOT.clone().addScaledVector(UP, h - TOP);
   const pole = new THREE.Mesh(withCol(new THREE.CylinderGeometry(0.07, 0.09, P1 - P0, 6), [0.75, 0.7, 0.6]), bronzeMat);
-  pole.position.set(0, (P0 + P1) / 2, -0.25); temple.add(pole);
+  pole.position.copy(at((P0 + P1) / 2)); pole.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), UP); temple.add(pole);
     const flag = (len, hgt, cA, cB, segX = 24, tip = 0.82) => {
       const g = new THREE.PlaneGeometry(len, hgt, segX, 4); g.translate(len / 2, -hgt / 2, 0);
       const p = g.attributes.position, uv = g.attributes.uv, col = new Float32Array(p.count * 3);
@@ -2443,10 +2461,10 @@ if (THREE.GLTFLoader) {
     };
   // the bana: cloth, 11 m long and 3.2 m at the pole, tapering to a point, tied all along the pole. In the lulls it falls.
   {
-    const NU = 28, NV = 7, LEN = 11, HGT = 3.2, P = [], uv = [], idx = [], pins = new Map(), base = new THREE.Vector3(0, P1 - 0.05, -0.25);
+    const NU = 28, NV = 7, LEN = 11, HGT = 3.2, P = [], uv = [], idx = [], pins = new Map(), base = at(P1 - 0.05);
     for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) {
       const u = i / (NU - 1), v = j / (NV - 1), y = -v * HGT * (1 - 0.97 * u) - 0.1 * u * HGT;
-      const p = base.clone().addScaledVector(WIND_DIR, u * LEN); p.y += y; P.push(p); uv.push(u, 1 + y / HGT);
+      const p = base.clone().addScaledVector(WIND_DIR, u * LEN).addScaledVector(UP, y); P.push(p); uv.push(u, 1 + y / HGT);
       if (i === 0) pins.set(i * NV + j, p.clone());
     }
     for (let i = 0; i < NU - 1; i++) for (let j = 0; j < NV - 1; j++) { const a = i * NV + j, b = a + NV; idx.push(a, b, a + 1, a + 1, b, b + 1); }
@@ -2491,7 +2509,7 @@ if (THREE.GLTFLoader) {
     const BY0 = post.y - 7, BY1 = C0 + 1, BS = 0.2, BR = [];
     for (let y = BY0; y <= BY1; y += BS) BR.push(radiusAt(y));
     const body = y => { const f = (y - BY0) / BS, i = Math.floor(f); if (i < 0 || i >= BR.length - 1) return 0; return BR[i] + (BR[i + 1] - BR[i]) * (f - i); };
-    // fourteen long pennants, 1 m wide at the thread and 5 m long: cloth falling under gravity onto the crown and resting on it.
+    // fourteen long pennants, 1 m wide at the thread and 5 m long: cloth streaming out in the wind, falling back onto the crown in the lulls.
     // Most are red with a yellow mark; every fifth is yellow with a red mark.
     const N = 14, W = 1.0, L = 5.0, NR = 14, NCOL = 4, down = GRAV.clone().normalize(), len = curve.getLength();
     const sets = { R: { P: [], uv: [], idx: [], pins: new Map() }, Y: { P: [], uv: [], idx: [], pins: new Map() } };
@@ -2508,7 +2526,7 @@ if (THREE.GLTFLoader) {
     }
     for (const [k, texKey] of [['R', 'pennantR'], ['Y', 'pennantY']]) {
       const S = sets[k]; if (!S.P.length) continue;
-      const pc = makeCloth(S.P, S.pins, S.idx, S.uv, { wind: 2.2, drag: 0.4, flutter: 0.9, body, iters: 4, damp: 0.98 });   // light air: they lie on the temple
+      const pc = makeCloth(S.P, S.pins, S.idx, S.uv, { wind: 9, drag: 1.0, flutter: 2.6, body, iters: 4, damp: 0.985 });   // they fly in the wind like the bana, and rest on the crown in the lulls
       settle(pc, 300);
       temple.add(new THREE.Mesh(pc.geo, tmat(TEMPLE_TEX[texKey])));
     }
